@@ -38,9 +38,14 @@
       ytd-rich-shelf-renderer[is-shorts],
       ytd-shorts,
 
-      /* Shorts button in left sidebar */
-      ytd-guide-entry-renderer a[href="/shorts"],
-      ytd-mini-guide-entry-renderer a[href="/shorts"],
+/* Shorts button in sidebar (expanded + mini) */
+ytd-guide-entry-renderer:has(a[href^="/shorts"]),
+ytd-mini-guide-entry-renderer:has(a[href^="/shorts"]),
+ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+ytd-guide-entry-renderer:has(a[title="Shorts"]),
+
+/* Country tag next to YouTube logo */
+#country-code,
 
       /* Chips / filter pills */
       yt-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"] [title="Shorts"],
@@ -74,11 +79,16 @@
     // Also hide sidebar "Shorts" link by href
     function hideSidebarShorts() {
         document.querySelectorAll(
-            'ytd-guide-entry-renderer a[href="/shorts"], ytd-mini-guide-entry-renderer a[href="/shorts"]'
+            'ytd-guide-entry-renderer a[href^="/shorts"], ytd-mini-guide-entry-renderer a[href^="/shorts"], ytd-mini-guide-entry-renderer[aria-label="Shorts"]'
         ).forEach(el => {
-            const entry = el.closest('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer');
+            const entry = el.matches('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer')
+                ? el
+                : el.closest('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer');
             if (entry) entry.style.display = 'none';
         });
+
+        const cc = document.getElementById('country-code');
+        if (cc) cc.style.display = 'none';
     }
 
     const observer = new MutationObserver(() => {
