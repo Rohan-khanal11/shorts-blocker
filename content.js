@@ -4,14 +4,12 @@
 (function () {
     'use strict';
 
-    // ── 1. Redirect /shorts/* URLs to /watch?v= ──────────────────────────────
+    // ── 1. Redirects ─────────────────────────────────────────────────────────
     function redirectIfShorts() {
         const match = location.pathname.match(/^\/shorts\/([A-Za-z0-9_-]+)/);
         if (match) {
-            const videoId = match[1];
             const params = new URLSearchParams(location.search);
-            params.set('v', videoId);
-            // Keep any extra query params (t=, etc.) but drop "shorts" path
+            params.set('v', match[1]);
             window.location.replace('https://www.youtube.com/watch?' + params.toString());
         }
     }
@@ -25,7 +23,7 @@
     redirectIfShorts();
     redirectIfPlayables();
 
-    // ── 2. CSS injection — hide Shorts/Playables shelves & sidebar entries ───
+    // ── 2. CSS injection ─────────────────────────────────────────────────────
     const STYLE_ID = 'no-shorts-style';
 
     function injectStyle() {
@@ -33,27 +31,33 @@
         const style = document.createElement('style');
         style.id = STYLE_ID;
         style.textContent = `
-      /* Shorts shelf on homepage / subscriptions */
+      /* Shorts shelves (home, subs, search) */
       ytd-reel-shelf-renderer,
       ytd-rich-shelf-renderer[is-shorts],
+      grid-shelf-view-model:has(a[href*="/shorts/"]),
       ytd-shorts,
+      ytm-shorts-lockup-view-model,
+      ytm-shorts-lockup-view-model-v2,
+      ytd-reel-item-renderer,
 
-/* Shorts button in sidebar (expanded + mini) */
-ytd-guide-entry-renderer:has(a[href^="/shorts"]),
-ytd-mini-guide-entry-renderer:has(a[href^="/shorts"]),
-ytd-mini-guide-entry-renderer[aria-label="Shorts"],
-ytd-guide-entry-renderer:has(a[title="Shorts"]),
-
-/* Country tag next to YouTube logo */
-#country-code,
-
-      /* Chips / filter pills */
-      yt-chip-cloud-chip-renderer[chip-style="STYLE_HOME_FILTER"] [title="Shorts"],
-
-      /* Search results — Shorts video cards */
+      /* Any result/card/lockup that links to a Short */
+      ytd-video-renderer:has(a[href*="/shorts/"]),
+      ytd-rich-item-renderer:has(a[href*="/shorts/"]),
+      ytd-grid-video-renderer:has(a[href*="/shorts/"]),
+      ytd-compact-video-renderer:has(a[href*="/shorts/"]),
+      yt-lockup-view-model:has(a[href*="/shorts/"]),
       ytd-video-renderer[is-shorts],
 
-      /* Playables: sidebar, shelves, cards */
+      /* Sidebar: Shorts button (expanded + mini) */
+      ytd-guide-entry-renderer:has(a[href^="/shorts"]),
+      ytd-mini-guide-entry-renderer:has(a[href^="/shorts"]),
+      ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+      ytd-guide-entry-renderer:has(a[title="Shorts"]),
+
+      /* Country tag next to logo */
+      #country-code,
+
+      /* Playables */
       ytd-guide-entry-renderer:has(a[href^="/playables"]),
       ytd-mini-guide-entry-renderer:has(a[href^="/playables"]),
       ytd-rich-section-renderer:has(a[href*="/playables"]),
@@ -68,50 +72,78 @@ ytd-guide-entry-renderer:has(a[title="Shorts"]),
 
     injectStyle();
 
-    // ── 3. DOM observer — catch dynamically rendered elements ────────────────
-    const SHORTS_SELECTORS = [
-        'ytd-reel-shelf-renderer',
-        'ytd-rich-shelf-renderer[is-shorts]',
-        'ytd-shorts',
-        'ytd-video-renderer[is-shorts]',
-    ];
+    // ── 3. JS fallback — catches anything the CSS misses ─────────────────────
+    const CARD_SELECTOR = [
+        'ytd-video-renderer',
+        'ytd-rich-item-renderer',
+        'ytd-grid-video-renderer',
+        'ytd-compact-video-renderer',
+        'yt-lockup-view-model',
+        'ytm-shorts-lockup-view-model',
+        'ytm-shorts-lockup-view-model-v2',
+        'ytd-reel-item-renderer',
+    ].join(',');
 
-    // Also hide sidebar "Shorts" link by href
-    function hideSidebarShorts() {
+    const SHELF_SELECTOR = 'grid-shelf-view-model, ytd-reel-shelf-renderer, ytd-rich-shelf-renderer[is-shorts]';
+
+    function hide(el) {
+        if (el && el.style.display !== 'none') el.style.display = 'none';
+    }
+
+    function sweep() {
+        // Any card linking to a Short
+        document.querySelectorAll('a[href*="/shorts/"]').forEach(a => {
+            if (a.closest('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer')) return;
+            hide(a.closest(CARD_SELECTOR));
+        });
+
+        // Whole shelves that contain Shorts
+        document.querySelectorAll(SHELF_SELECTOR).forEach(shelf => {
+            if (
+                shelf.matches('ytd-reel-shelf-renderer, ytd-rich-shelf-renderer[is-shorts]') ||
+                shelf.querySelector('a[href*="/shorts/"], ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2')
+            ) {
+                hide(shelf);
+            }
+        });
+
+        // Sidebar
         document.querySelectorAll(
             'ytd-guide-entry-renderer a[href^="/shorts"], ytd-mini-guide-entry-renderer a[href^="/shorts"], ytd-mini-guide-entry-renderer[aria-label="Shorts"]'
         ).forEach(el => {
             const entry = el.matches('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer')
                 ? el
                 : el.closest('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer');
-            if (entry) entry.style.display = 'none';
+            hide(entry);
         });
 
-        const cc = document.getElementById('country-code');
-        if (cc) cc.style.display = 'none';
+        hide(document.getElementById('country-code'));
     }
 
+    let scheduled = false;
     const observer = new MutationObserver(() => {
-        // Re-run redirect checks (SPA navigation)
-        redirectIfShorts();
-        redirectIfPlayables();
-
-        // Hide any newly injected Shorts nodes
-        SHORTS_SELECTORS.forEach(sel => {
-            document.querySelectorAll(sel).forEach(el => {
-                el.style.display = 'none';
-            });
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(() => {
+            scheduled = false;
+            redirectIfShorts();
+            redirectIfPlayables();
+            sweep();
         });
-
-        hideSidebarShorts();
     });
 
     observer.observe(document.documentElement, { childList: true, subtree: true });
 
-    // Initial pass once DOM is ready
+    // YouTube SPA navigation event
+    window.addEventListener('yt-navigate-finish', () => {
+        redirectIfShorts();
+        redirectIfPlayables();
+        sweep();
+    });
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', hideSidebarShorts);
+        document.addEventListener('DOMContentLoaded', sweep);
     } else {
-        hideSidebarShorts();
+        sweep();
     }
 })();
